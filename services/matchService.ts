@@ -8,52 +8,55 @@ import { MOCK_MATCH } from "@/data/mockMatch";
 
 const CRICKET_API_BASE = "https://api.cricapi.com/v1";
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 function normalizeCricketDataMatch(raw: any): MatchState {
-  const score0 = raw.score?.[0] ?? {};
-  const score1 = raw.score?.[1] ?? {};
-
-  // Determine which inning is batting
-  const innings1Runs = score0.r ?? 0;
-  const innings1Wkts = score0.w ?? 0;
-  const innings1Overs = parseFloat(score0.o ?? "0");
+  const score = raw.score ?? [];
+  const activeInning = score.length > 0 ? score[score.length - 1] : {};
+  const isSecondInnings = score.length > 1;
 
   const teams: string[] = raw.teams ?? ["Team A", "Team B"];
-  const battingTeam = teams[0] ?? "Team A";
-  const bowlingTeam = teams[1] ?? "Team B";
+  
+  // If 2nd innings is active, the 2nd team in the 'teams' array is usually batting 
+  // (or we check the inning string if provided, but the array order is reliable in this API)
+  const battingTeam = isSecondInnings ? teams[1] : teams[0];
+  const bowlingTeam = isSecondInnings ? teams[0] : teams[1];
 
-  // Required runs (2nd innings scenario)
-  const target = innings1Runs + 1;
-  const innings2Runs = score1.r ?? 0;
-  const innings2Overs = parseFloat(score1.o ?? "0");
-  const isSecondInnings = !!score1.r;
-  const requiredRuns = isSecondInnings ? Math.max(0, target - innings2Runs) : 0;
-  const ballsRemaining = isSecondInnings
-    ? Math.max(0, (20 - innings2Overs) * 6)
-    : 0;
-  const requiredRunRate =
-    ballsRemaining > 0 ? (requiredRuns / ballsRemaining) * 6 : 0;
-  const currentRunRate =
-    innings1Overs > 0 ? innings1Runs / innings1Overs : 0;
+  const currentRuns = activeInning.r ?? 0;
+  const currentWkts = activeInning.w ?? 0;
+  const currentOvers = parseFloat(activeInning.o ?? "0");
+
+  // Calculate target and RRR if in 2nd innings
+  let requiredRuns = 0;
+  let ballsRemaining = 0;
+  let requiredRunRate = 0;
+
+  if (isSecondInnings) {
+    const firstInningsRuns = score[0].r ?? 0;
+    const target = firstInningsRuns + 1;
+    requiredRuns = Math.max(0, target - currentRuns);
+    ballsRemaining = Math.max(0, (20 - currentOvers) * 6);
+    requiredRunRate = ballsRemaining > 0 ? (requiredRuns / ballsRemaining) * 6 : 0;
+  }
+
+  const currentRunRate = currentOvers > 0 ? currentRuns / currentOvers : 0;
 
   return {
     matchId: raw.id ?? "unknown",
     battingTeam,
     bowlingTeam,
-    score: innings1Runs,
-    wickets: innings1Wkts,
-    overs: innings1Overs,
+    score: currentRuns,
+    wickets: currentWkts,
+    overs: currentOvers,
     totalOvers: 20,
     currentRunRate: parseFloat(currentRunRate.toFixed(2)),
     requiredRunRate: parseFloat(requiredRunRate.toFixed(2)),
     requiredRuns,
-    requiredBalls: ballsRemaining,
+    requiredBalls: Math.floor(ballsRemaining),
     venue: raw.venue ?? "Unknown Venue",
     status: raw.matchStarted && !raw.matchEnded ? "live" : "completed",
     lastUpdated: new Date().toISOString(),
-    batsmen: [],
+    batsmen: [], // Full scorecard requires a separate API call, we'll keep this empty for dashboard speed
     bowler: {
-      name: "Unknown",
+      name: "In Attack",
       overs: 0,
       maidens: 0,
       runs: 0,
@@ -82,7 +85,12 @@ export async function getLiveMatches(): Promise<ApiResponse<MatchState[]>> {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = await res.json();
 
-      if (json.status !== "success" || !Array.isArray(json.data)) {
+      if (json.status !== "success") {
+        console.warn(`[MatchService] API Key ${apiKey.slice(0,5)} failed: ${json.reason || 'Unknown error'}`);
+        continue;
+      }
+
+      if (!Array.isArray(json.data)) {
         throw new Error("Invalid response format");
       }
 
@@ -91,23 +99,24 @@ export async function getLiveMatches(): Promise<ApiResponse<MatchState[]>> {
         m.matchType === "t20" && m.matchStarted
       );
 
-      // STRICT FILTER: Only CSK vs LSG as requested by user
-      const iplMatches = t20Matches.filter((m: any) =>
-        (m.name?.toLowerCase().includes("chennai") || m.name?.toLowerCase().includes("csk")) ||
-        (m.name?.toLowerCase().includes("lucknow") || m.name?.toLowerCase().includes("lsg"))
-      );
+      // STRICT FILTER: Only CSK vs LSG
+      const iplMatches = t20Matches.filter((m: any) => {
+        const name = m.name?.toLowerCase() || "";
+        const isCSK = name.includes("chennai") || name.includes("csk");
+        const isLSG = name.includes("lucknow") || name.includes("lsg");
+        return isCSK || isLSG;
+      });
 
-      const candidates = iplMatches;
-
-      if (candidates.length === 0) {
-        return { success: true, data: [MOCK_MATCH], source: "mock" };
+      if (iplMatches.length === 0) {
+        // If no CSK/LSG match found in the current T20 list, try next key or fallback
+        continue;
       }
 
-      const normalized = candidates.map((m: any) => normalizeCricketDataMatch(m));
+      const normalized = iplMatches.map((m: any) => normalizeCricketDataMatch(m));
       return { success: true, data: normalized, source: "live" };
     } catch (err) {
       console.warn(`[Cricflix] Key ${apiKey?.slice(0, 5)}... failed:`, err);
-      continue; // Try next key
+      continue; 
     }
   }
 
