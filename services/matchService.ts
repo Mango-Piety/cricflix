@@ -71,56 +71,48 @@ function normalizeCricketDataMatch(raw: any): MatchState {
  * Falls back to mock data if API key is missing or request fails
  */
 export async function getLiveMatches(): Promise<ApiResponse<MatchState[]>> {
-  const primaryKey = "516ed98a-aaff-4b3c-b218-33e86dd1c610";
-  const fallbackKey = "3b9e97d7-bb40-4c8f-a871-cb9bcfd9341d";
-  
-  const keys = [primaryKey, fallbackKey];
+  const apiKey = "516ed98a-aaff-4b3c-b218-33e86dd1c610";
 
-  for (const apiKey of keys) {
-    try {
-      const res = await fetch(
-        `${CRICKET_API_BASE}/currentMatches?apikey=${apiKey}&offset=0`,
-        { next: { revalidate: 30 } }
-      );
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const json = await res.json();
+  try {
+    const res = await fetch(
+      `${CRICKET_API_BASE}/currentMatches?apikey=${apiKey}&offset=0`,
+      { next: { revalidate: 30 } }
+    );
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const json = await res.json();
 
-      if (json.status !== "success") {
-        console.warn(`[MatchService] API Key ${apiKey.slice(0,5)} failed: ${json.reason || 'Unknown error'}`);
-        continue;
-      }
-
-      if (!Array.isArray(json.data)) {
-        throw new Error("Invalid response format");
-      }
-
-      // Filter for T20 matches
-      const t20Matches = json.data.filter((m: any) =>
-        m.matchType === "t20" && m.matchStarted
-      );
-
-      // STRICT FILTER: Only CSK vs LSG
-      const iplMatches = t20Matches.filter((m: any) => {
-        const name = m.name?.toLowerCase() || "";
-        const isCSK = name.includes("chennai") || name.includes("csk");
-        const isLSG = name.includes("lucknow") || name.includes("lsg");
-        return isCSK || isLSG;
-      });
-
-      if (iplMatches.length === 0) {
-        // If no CSK/LSG match found in the current T20 list, try next key or fallback
-        continue;
-      }
-
-      const normalized = iplMatches.map((m: any) => normalizeCricketDataMatch(m));
-      return { success: true, data: normalized, source: "live" };
-    } catch (err) {
-      console.warn(`[Cricflix] Key ${apiKey?.slice(0, 5)}... failed:`, err);
-      continue; 
+    if (json.status !== "success") {
+      console.warn(`[MatchService] API Key failed: ${json.reason || 'Unknown error'}`);
+      return { success: true, data: [MOCK_MATCH], source: "mock" };
     }
-  }
 
-  return { success: true, data: [MOCK_MATCH], source: "mock" };
+    if (!Array.isArray(json.data)) {
+      throw new Error("Invalid response format");
+    }
+
+    // Filter for T20 matches
+    const t20Matches = json.data.filter((m: any) =>
+      m.matchType === "t20" && m.matchStarted
+    );
+
+    // STRICT FILTER: Only CSK vs LSG
+    const iplMatches = t20Matches.filter((m: any) => {
+      const name = m.name?.toLowerCase() || "";
+      const isCSK = name.includes("chennai") || name.includes("csk");
+      const isLSG = name.includes("lucknow") || name.includes("lsg");
+      return isCSK || isLSG;
+    });
+
+    if (iplMatches.length === 0) {
+      return { success: true, data: [MOCK_MATCH], source: "mock" };
+    }
+
+    const normalized = iplMatches.map((m: any) => normalizeCricketDataMatch(m));
+    return { success: true, data: normalized, source: "live" };
+  } catch (err) {
+    console.warn(`[Cricflix] Live match fetch failed:`, err);
+    return { success: true, data: [MOCK_MATCH], source: "mock" };
+  }
 }
 
 /**
@@ -129,34 +121,27 @@ export async function getLiveMatches(): Promise<ApiResponse<MatchState[]>> {
 export async function getMatchById(
   matchId: string
 ): Promise<ApiResponse<MatchState>> {
-  const primaryKey = "516ed98a-aaff-4b3c-b218-33e86dd1c610";
-  const fallbackKey = "3b9e97d7-bb40-4c8f-a871-cb9bcfd9341d";
-  
-  const keys = [primaryKey, fallbackKey];
+  const apiKey = "516ed98a-aaff-4b3c-b218-33e86dd1c610";
 
   if (matchId === MOCK_MATCH.matchId) {
     return { success: true, data: MOCK_MATCH, source: "mock" };
   }
 
-  for (const apiKey of keys) {
-    try {
-      const res = await fetch(
-        `${CRICKET_API_BASE}/match_info?apikey=${apiKey}&id=${matchId}`,
-        { next: { revalidate: 15 } }
-      );
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const json = await res.json();
-      if (json.status !== "success" || !json.data) throw new Error("Bad data");
-      return {
-        success: true,
-        data: normalizeCricketDataMatch(json.data),
-        source: "live",
-      };
-    } catch (err) {
-      console.warn(`[Cricflix] Key ${apiKey?.slice(0, 5)}... failed for match ${matchId}:`, err);
-      continue;
-    }
+  try {
+    const res = await fetch(
+      `${CRICKET_API_BASE}/match_info?apikey=${apiKey}&id=${matchId}`,
+      { next: { revalidate: 15 } }
+    );
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const json = await res.json();
+    if (json.status !== "success" || !json.data) throw new Error("Bad data");
+    return {
+      success: true,
+      data: normalizeCricketDataMatch(json.data),
+      source: "live",
+    };
+  } catch (err) {
+    console.warn(`[Cricflix] getMatchById failed for match ${matchId}:`, err);
+    return { success: true, data: MOCK_MATCH, source: "mock" };
   }
-
-  return { success: true, data: MOCK_MATCH, source: "mock" };
 }
