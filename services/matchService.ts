@@ -68,14 +68,10 @@ function normalizeCricketDataMatch(raw: any): MatchState {
  * Falls back to mock data if API key is missing or request fails
  */
 export async function getLiveMatches(): Promise<ApiResponse<MatchState[]>> {
-  const primaryKey = process.env.CRICKET_API_KEY;
-  const fallbackKey = process.env.CRICKET_API_KEY_FALLBACK;
+  const primaryKey = "516ed98a-aaff-4b3c-b218-33e86dd1c610";
+  const fallbackKey = "3b9e97d7-bb40-4c8f-a871-cb9bcfd9341d";
   
-  const keys = [primaryKey, fallbackKey].filter(k => k && k !== "your_cricket_api_key_here");
-
-  if (keys.length === 0) {
-    return { success: true, data: [MOCK_MATCH], source: "mock" };
-  }
+  const keys = [primaryKey, fallbackKey];
 
   for (const apiKey of keys) {
     try {
@@ -95,7 +91,6 @@ export async function getLiveMatches(): Promise<ApiResponse<MatchState[]>> {
         m.matchType === "t20" && m.matchStarted
       );
 
-      // Prioritize IPL/Demo teams
       // STRICT FILTER: Only CSK vs LSG as requested by user
       const iplMatches = t20Matches.filter((m: any) =>
         (m.name?.toLowerCase().includes("chennai") || m.name?.toLowerCase().includes("csk")) ||
@@ -120,17 +115,17 @@ export async function getLiveMatches(): Promise<ApiResponse<MatchState[]>> {
 }
 
 /**
- * Get a single match by ID
+ * Fetch detailed info for a single match
  */
 export async function getMatchById(
   matchId: string
 ): Promise<ApiResponse<MatchState>> {
-  const primaryKey = process.env.CRICKET_API_KEY;
-  const fallbackKey = process.env.CRICKET_API_KEY_FALLBACK;
+  const primaryKey = "516ed98a-aaff-4b3c-b218-33e86dd1c610";
+  const fallbackKey = "3b9e97d7-bb40-4c8f-a871-cb9bcfd9341d";
   
-  const keys = [primaryKey, fallbackKey].filter(k => k && k !== "your_cricket_api_key_here");
+  const keys = [primaryKey, fallbackKey];
 
-  if (matchId === MOCK_MATCH.matchId || keys.length === 0) {
+  if (matchId === MOCK_MATCH.matchId) {
     return { success: true, data: MOCK_MATCH, source: "mock" };
   }
 

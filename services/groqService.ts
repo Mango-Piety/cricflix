@@ -10,10 +10,9 @@ import { shortId } from "@/lib/utils";
 let groqClient: Groq | null = null;
 
 function getGroqClient(): Groq | null {
-  const apiKey = process.env.GROQ_API_KEY;
-  if (!apiKey || apiKey === "your_groq_api_key_here") return null;
+  const GROQ_API_KEY = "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";
   if (!groqClient) {
-    groqClient = new Groq({ apiKey });
+    groqClient = new Groq({ apiKey: GROQ_API_KEY });
   }
   return groqClient;
 }
